@@ -5,8 +5,14 @@
 # `.github/workflows/release.yml` の publish ジョブがこのファイルをコピーし、
 #   - version を tag から
 #   - REPLACE_WITH_SHA256_* を各 tarball の実 sha256 から
+#   - bottle の root_url の version と sha256 を、同ジョブが packaging/build/bottle.sh で
+#     組んだ bottle から
 # 置換して tap リポジトリ（tom-shimoda/homebrew-tap）の Formula/roamion-agent.rb へ push する。
 # → **sha256 と version を手で書き換えないこと**（次のリリースで CI に上書きされる）。
+#
+# この Formula は **bottle 付き**で配る。理由は速度ではなく、bottle が無いと macOS で
+# 「ソースからビルドする」経路に入り、Command Line Tools が古いだけで `brew upgrade` が
+# fatal で落ちるため（下の bottle ブロックのコメントに詳細）。
 #   利用者側:  brew tap tom-shimoda/tap && brew install roamion-agent
 #
 # url は **public 配布リポ tom-shimoda/roamion-agent** の Release アセットを指す（D9）。
@@ -21,7 +27,7 @@
 class RoamionAgent < Formula
   desc "Dial-out agent bridging Claude Agent SDK sessions to roamion central"
   homepage "https://roamion.tomolabo.jp"
-  version "0.1.45"
+  version "0.1.46"
   license "ISC"
 
   on_macos do
@@ -31,14 +37,72 @@ class RoamionAgent < Formula
     # 分かりにくいエラーになるので、arch 要件として明示して失敗させる。
     depends_on arch: :arm64
     url "https://github.com/tom-shimoda/roamion-agent/releases/download/v#{version}/roamion-agent-#{version}-darwin-arm64.tar.gz"
-    sha256 "b739176abbc852365b2d3d137727cf308acfae6c9aad32f2839d841febda8e1c"
+    sha256 "c8f5bb458e5eb9d1adb1d28962e1478048dccd9dc174706676b9166d33bdd667"
   end
 
   on_linux do
     # linux-arm64 は将来対応（CI マトリクスに arm64 runner 追加後）。それまでは明示的に弾く。
     depends_on arch: :x86_64
     url "https://github.com/tom-shimoda/roamion-agent/releases/download/v#{version}/roamion-agent-#{version}-linux-x64.tar.gz"
-    sha256 "245f2b5f50ae87eeb44be85eb87131c010b781b515acffcd9f7d84f784ef8a4c"
+    sha256 "8fb276834efaad8168296d72214b995dbe3344b6976729f95ad11e906c770252"
+  end
+
+  # ── bottle ────────────────────────────────────────────────────────────────
+  # **これは「ビルドを速くするため」ではなく「macOS の更新を止めないため」にある。**
+  #   bottle の無い Formula は、中身が事前ビルド済みバイナリでも Homebrew からは
+  #   「ソースからビルドする」経路として扱われる。その経路では
+  #   `FormulaInstaller#install` が `unless pour_bottle?` で
+  #   `perform_build_from_source_checks` を通り、macOS では
+  #   `check_clt_minimum_version` などが **fatal** で走る。結果、1 バイトも
+  #   コンパイルしないのに **Command Line Tools が古いだけで `brew upgrade` が
+  #   exit 1 で落ちる**（2026-10-26 に mac の自己更新が実際にこれで失敗した:
+  #   "brew upgrade failed (exit 1): ... Command Line Tools for Xcode 27.0"）。
+  #   bottle があれば `pour_bottle?` が真になり、このチェックごと通らない。
+  #   Linux に CLT チェックは無いため、今まで Linux だけが素通りしていた。
+  #
+  # 【tag に arm64_big_sur を使う理由 — 将来の macOS に追従しなくて済ませる】
+  #   Homebrew は tag が完全一致しなくても `find_older_compatible_tag`
+  #   （extend/os/mac/utils/bottles.rb）で「**実行中の macOS 以下**のバージョンの
+  #   tag」へフォールバックする。したがって最も古い tag を 1 つ置いておけば
+  #   Big Sur 以降のすべての macOS で引ける —— **新しい macOS が出るたびに
+  #   tag を足す運用が要らない**。中身は OS 非依存の自己完結バイナリなので、
+  #   「Big Sur でビルドした」という tag の字義は実態に影響しない。
+  #
+  #   ⚠️ ただし **永久ではない**。`macos_version.rb` に
+  #     # odisabled: remove support for Big Sur and macOS x86_64 September (or later) 2027
+  #   とあり、`big_sur` が SYMBOLS から外れると `Tag#to_macos_version` が
+  #   `MacOSVersion::Error` を投げ、`find_older_compatible_tag` が rescue して
+  #   **この tag を候補から落とす**。そうなると bottle が引けず build-from-source に戻り、
+  #   **CLT fatal がそのまま再発する**（しかもエラー文は「CLT が古い」としか言わないので
+  #   原因に辿り着きにくい）。2027 年までに、当時サポートされている最古の tag へ更新すること。
+  #
+  # 【cellar :any_skip_relocation の意味】
+  #   Mach-O / ELF の install_name 書き換えが不要（Homebrew 製の共有ライブラリを
+  #   参照しない自己完結バイナリ）という宣言。**テキストファイルのプレースホルダ
+  #   置換は skip_relocation でも実行される**ので、下の install が書く env script の
+  #   `@@HOMEBREW_CELLAR@@` / `@@HOMEBREW_PREFIX@@` は pour 時に実パスへ戻る
+  #   （駆動するのは bottle 内 INSTALL_RECEIPT.json の `changed_files`。
+  #    生成は packaging/build/bottle.sh）。
+  #
+  #   ⚠️ **Linux ではこの宣言が条件付きでしか信用されない。**
+  #   `extend/os/linux/bottle_specification.rb` が
+  #     「bottle を作った Homebrew が 5.1.15 以上のときだけ skip_relocation を認める」
+  #   としているため、bottle 内 INSTALL_RECEIPT.json の `homebrew_version` が
+  #   それ未満だと **keg 全体の ELF が patchelf で書き換えられる**（実測で `.interp` が
+  #   差し替わり、同梱 claude の sha256 が変わった）。bottle.sh はこの値を 5.1.15 にし、
+  #   さらに `linkage_files: []` を保険に入れている。**値を下げないこと。**
+  #
+  # 【bottle が引けなくても壊れない】
+  #   tag が合わない環境（Intel Mac など）では従来どおり上の url から
+  #   build-from-source 経路に落ちるだけで、**今より悪くはならない**。
+  #
+  # root_url の version は `#{version}` で補間できない —— bottle ブロックは
+  # BottleSpecification に instance_eval されるため self が Formula ではなく、
+  # `version` を呼べないからである。よって CI(release.yml) が sed で埋める。
+  bottle do
+    root_url "https://github.com/tom-shimoda/roamion-agent/releases/download/v0.1.46"
+    sha256 cellar: :any_skip_relocation, arm64_big_sur: "0f19cc3f012eade932758e3fad3a3c447eeec72837e32504b339374ec0f307e1"
+    sha256 cellar: :any_skip_relocation, x86_64_linux:  "9bcdcb6afd6bdd618e5b80edcbfa8ed538428026186cb849d8668223c82fd866"
   end
 
   def install
