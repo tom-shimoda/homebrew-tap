@@ -27,7 +27,7 @@
 class RoamionAgent < Formula
   desc "Dial-out agent bridging Claude Agent SDK sessions to roamion central"
   homepage "https://roamion.tomolabo.jp"
-  version "0.1.46"
+  version "0.1.47"
   license "ISC"
 
   on_macos do
@@ -37,14 +37,14 @@ class RoamionAgent < Formula
     # 分かりにくいエラーになるので、arch 要件として明示して失敗させる。
     depends_on arch: :arm64
     url "https://github.com/tom-shimoda/roamion-agent/releases/download/v#{version}/roamion-agent-#{version}-darwin-arm64.tar.gz"
-    sha256 "c8f5bb458e5eb9d1adb1d28962e1478048dccd9dc174706676b9166d33bdd667"
+    sha256 "75a34b89ebead52abde325ec16c2f5c41ad49de754bc2b822860fc36e4fede0c"
   end
 
   on_linux do
     # linux-arm64 は将来対応（CI マトリクスに arm64 runner 追加後）。それまでは明示的に弾く。
     depends_on arch: :x86_64
     url "https://github.com/tom-shimoda/roamion-agent/releases/download/v#{version}/roamion-agent-#{version}-linux-x64.tar.gz"
-    sha256 "8fb276834efaad8168296d72214b995dbe3344b6976729f95ad11e906c770252"
+    sha256 "93a4b91b7e35a17747d364ad22fe63cbe7dd8be6497f4b78a8026da158c539d6"
   end
 
   # ── bottle ────────────────────────────────────────────────────────────────
@@ -100,9 +100,9 @@ class RoamionAgent < Formula
   # BottleSpecification に instance_eval されるため self が Formula ではなく、
   # `version` を呼べないからである。よって CI(release.yml) が sed で埋める。
   bottle do
-    root_url "https://github.com/tom-shimoda/roamion-agent/releases/download/v0.1.46"
-    sha256 cellar: :any_skip_relocation, arm64_big_sur: "0f19cc3f012eade932758e3fad3a3c447eeec72837e32504b339374ec0f307e1"
-    sha256 cellar: :any_skip_relocation, x86_64_linux:  "9bcdcb6afd6bdd618e5b80edcbfa8ed538428026186cb849d8668223c82fd866"
+    root_url "https://github.com/tom-shimoda/roamion-agent/releases/download/v0.1.47"
+    sha256 cellar: :any_skip_relocation, arm64_big_sur: "a281b7539556c6df53a0459f386db2da400b77c0299297c6979269222ab4483e"
+    sha256 cellar: :any_skip_relocation, x86_64_linux:  "383aeb6eac8edd137ee303cc116f751a3c05bfda5748da2b155f24751f8ec77c"
   end
 
   def install
